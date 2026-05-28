@@ -288,12 +288,6 @@ export function buildPrReviewPrompt(ctx: PullRequestContext, workspacePath: stri
     lines.push(`IMPORTANT: Always include \`${REVIEW_COMMENT_MARKER}\` at the very beginning of the comment body. This marker allows future reviews to update this comment instead of creating a new one.`)
   }
 
-  lines.push('')
-  lines.push('## Submitting the Formal Pull Request Review')
-  lines.push('After posting or updating the canonical Codekin summary comment, submit one formal GitHub pull request review for this run.')
-  lines.push(`Use \`gh pr review ${ctx.prNumber} --repo ${ctx.repo} --comment --body-file ${reviewBodyPath}\`.`)
-  lines.push('Do not submit more than one formal review for this run.')
-
   // --- Cache-writing instructions ---
   if (options?.cachePath) {
     lines.push('')

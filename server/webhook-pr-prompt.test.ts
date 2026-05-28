@@ -19,6 +19,7 @@ import type { PrCacheData } from './webhook-pr-cache.js'
 function makeContext(overrides: Partial<PullRequestContext> = {}): PullRequestContext {
   return {
     repo: 'owner/repo',
+    repoName: 'repo',
     prNumber: 42,
     prTitle: 'Fix authentication bug',
     prBody: 'This PR fixes the login flow when using SSO.',
@@ -298,10 +299,10 @@ describe('buildPrReviewPrompt', () => {
       expect(prompt).toContain(REVIEW_COMMENT_MARKER)
     })
 
-    it('instructs submitting a formal pull request review', () => {
+    it('does not instruct submitting a formal pull request review', () => {
       const prompt = buildPrReviewPrompt(makeContext(), '/tmp/workspace')
-      expect(prompt).toContain('## Submitting the Formal Pull Request Review')
-      expect(prompt).toContain('gh pr review 42 --repo owner/repo --comment --body-file /tmp/workspace/pr-42-review-body.md')
+      expect(prompt).not.toContain('## Submitting the Formal Pull Request Review')
+      expect(prompt).not.toContain('gh pr review 42 --repo owner/repo --comment --body-file /tmp/workspace/pr-42-review-body.md')
     })
   })
 })
