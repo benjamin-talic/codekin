@@ -36,7 +36,7 @@ import {
 import { buildPrReviewPrompt } from './webhook-pr-prompt.js'
 import { loadPrCache, ensureCacheDir, archivePrCache, deletePrCache } from './webhook-pr-cache.js'
 import { buildPrompt } from './webhook-prompt.js'
-import { createWorkspace, cleanupWorkspace } from './webhook-workspace.js'
+import { createWorkspace, cleanupWorkspace, sweepOrphanWorkspaces } from './webhook-workspace.js'
 import { WebhookHandlerBase } from './webhook-handler-base.js'
 import { ProviderHealthManager } from './webhook-provider-health.js'
 import { BacklogManager } from './webhook-backlog.js'
@@ -77,6 +77,9 @@ const PENDING_DEBOUNCE_FILE = join(homedir(), '.codekin', 'webhook-pending-debou
 /** How often the backlog retry worker checks for ready entries. */
 const RETRY_WORKER_INTERVAL_MS = 60 * 1000
 
+/** How often to sweep orphaned review workspaces left by crashed/restarted sessions. */
+const ORPHAN_SWEEP_INTERVAL_MS = 30 * 60 * 1000
+
 /** Tracking info for an active webhook review session. */
 interface ReviewSessionInfo {
   eventId: string
@@ -98,6 +101,7 @@ export class WebhookHandler extends WebhookHandlerBase<WebhookEvent, WebhookEven
   private reviewSessions = new Map<string, ReviewSessionInfo>()
   private sessionLastError = new Map<string, string>()
   private retryWorkerTimer: ReturnType<typeof setInterval> | null = null
+  private orphanSweepTimer: ReturnType<typeof setInterval> | null = null
   /** Backlog entry IDs currently being retried — prevents double-processing if a worker tick overlaps. */
   private retryInProgress = new Set<string>()
   private debounceFileConsumed = false
@@ -175,6 +179,34 @@ export class WebhookHandler extends WebhookHandlerBase<WebhookEvent, WebhookEven
       void this.runRetryWorker()
     }, RETRY_WORKER_INTERVAL_MS)
     if (this.retryWorkerTimer.unref) this.retryWorkerTimer.unref()
+
+    // Reclaim workspaces orphaned by crashes/restarts: once on startup (clears
+    // the backlog left by the previous process) and periodically thereafter.
+    // reviewSessions holds the live sessions, so they're never swept even if old.
+    this.sweepOrphanWorkspaces()
+    this.orphanSweepTimer = setInterval(() => {
+      this.sweepOrphanWorkspaces()
+    }, ORPHAN_SWEEP_INTERVAL_MS)
+    if (this.orphanSweepTimer.unref) this.orphanSweepTimer.unref()
+  }
+
+  /**
+   * Remove stale workspaces, skipping any tied to a currently-active session.
+   *
+   * WORKSPACES_DIR is shared by every workspace-backed session — webhook
+   * reviews, stepflow runs, and interactive sessions — so the exclude set must
+   * be ALL live session IDs from the SessionManager, not just review sessions.
+   * Otherwise a long-running stepflow session could be deleted out from under a
+   * running process once its top-level dir mtime crossed the age threshold.
+   */
+  private sweepOrphanWorkspaces(): void {
+    try {
+      const activeIds = new Set<string>(this.sessions.list().map(s => s.id))
+      for (const id of this.reviewSessions.keys()) activeIds.add(id)
+      sweepOrphanWorkspaces(undefined, activeIds)
+    } catch (err) {
+      console.warn('[webhook] Orphan workspace sweep failed:', err)
+    }
   }
 
   /**
@@ -1247,6 +1279,11 @@ export class WebhookHandler extends WebhookHandlerBase<WebhookEvent, WebhookEven
     if (this.retryWorkerTimer) {
       clearInterval(this.retryWorkerTimer)
       this.retryWorkerTimer = null
+    }
+
+    if (this.orphanSweepTimer) {
+      clearInterval(this.orphanSweepTimer)
+      this.orphanSweepTimer = null
     }
 
     this.providerHealth.shutdown()

@@ -1,5 +1,5 @@
 import { execFile } from 'child_process'
-import { existsSync, mkdirSync, rmSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'fs'
 import { homedir } from 'os'
 import { join, resolve } from 'path'
 import { promisify } from 'util'
@@ -205,4 +205,63 @@ export function cleanupWorkspace(sessionId: string): void {
       console.warn(`[webhook-workspace] Failed to clean up workspace ${sessionId}:`, err)
     }
   }
+}
+
+/** Default age after which a workspace is considered orphaned (no live review keeps one this long). */
+const ORPHAN_MAX_AGE_MS = 2 * 60 * 60 * 1000
+
+/**
+ * Remove orphaned workspace directories left behind when a review session never
+ * reached its clean-exit cleanup path — e.g. the server crashed or restarted
+ * mid-review (including ENOSPC crashes). Without this sweep, each such workspace
+ * leaks a full repo clone (hundreds of MB) forever, eventually exhausting the
+ * disk and breaking new reviews.
+ *
+ * Age-based as a fallback only: a directory is removed only if no active
+ * session owns it AND it is older than `maxAgeMs`. WORKSPACES_DIR is shared by
+ * every workspace-backed session (webhook reviews, stepflow, interactive), so
+ * callers MUST pass the full set of live session IDs — not just one subsystem's
+ * — otherwise a long-running session whose top-level dir mtime has gone stale
+ * could be deleted out from under it.
+ *
+ * @param maxAgeMs        - Minimum age before an unowned workspace is eligible for removal.
+ * @param activeSessionIds - IDs of all live workspace-backed sessions; always skipped, regardless of age.
+ * @returns The number of workspace directories removed.
+ */
+export function sweepOrphanWorkspaces(
+  maxAgeMs: number = ORPHAN_MAX_AGE_MS,
+  activeSessionIds: ReadonlySet<string> = new Set(),
+): number {
+  if (!existsSync(WORKSPACES_DIR)) return 0
+
+  let entries: string[]
+  try {
+    entries = readdirSync(WORKSPACES_DIR)
+  } catch (err) {
+    console.warn('[webhook-workspace] Orphan sweep: failed to read workspaces dir:', err)
+    return 0
+  }
+
+  const cutoff = Date.now() - maxAgeMs
+  let removed = 0
+
+  for (const sessionId of entries) {
+    if (activeSessionIds.has(sessionId)) continue
+    const workspacePath = join(WORKSPACES_DIR, sessionId)
+    try {
+      const stat = statSync(workspacePath)
+      if (!stat.isDirectory()) continue
+      if (stat.mtimeMs > cutoff) continue
+      rmSync(workspacePath, { recursive: true, force: true })
+      removed++
+      console.log(`[webhook-workspace] Orphan sweep: removed stale workspace ${sessionId}`)
+    } catch (err) {
+      console.warn(`[webhook-workspace] Orphan sweep: failed to remove ${sessionId}:`, err)
+    }
+  }
+
+  if (removed > 0) {
+    console.log(`[webhook-workspace] Orphan sweep: removed ${removed} stale workspace(s)`)
+  }
+  return removed
 }

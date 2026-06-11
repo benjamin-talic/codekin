@@ -14,20 +14,24 @@ vi.mock('fs', () => ({
   existsSync: vi.fn(() => false),
   mkdirSync: vi.fn(),
   rmSync: vi.fn(),
+  readdirSync: vi.fn(() => []),
+  statSync: vi.fn(),
 }))
 
 vi.mock('os', () => ({
   homedir: vi.fn(() => '/mock-home'),
 }))
 
-import { createWorkspace, cleanupWorkspace } from './webhook-workspace.js'
+import { createWorkspace, cleanupWorkspace, sweepOrphanWorkspaces } from './webhook-workspace.js'
 import { execFile } from 'child_process'
-import { existsSync, mkdirSync, rmSync } from 'fs'
+import { existsSync, mkdirSync, rmSync, readdirSync, statSync } from 'fs'
 
 const mockedExecFile = vi.mocked(execFile)
 const mockedExistsSync = vi.mocked(existsSync)
 const mockedMkdirSync = vi.mocked(mkdirSync)
 const mockedRmSync = vi.mocked(rmSync)
+const mockedReaddirSync = vi.mocked(readdirSync)
+const mockedStatSync = vi.mocked(statSync)
 
 /** Helper to extract the command + args from an execFile call. */
 function execCalls(): Array<{ cmd: string; args: string[]; opts?: Record<string, unknown> }> {
@@ -264,6 +268,93 @@ describe('webhook-workspace', () => {
 
       // Should not throw
       expect(() => cleanupWorkspace('session-err')).not.toThrow()
+    })
+  })
+
+  describe('sweepOrphanWorkspaces', () => {
+    const HOUR = 60 * 60 * 1000
+    /** Build a statSync mock where each named dir has the given age in ms. */
+    function dirAges(ages: Record<string, number>): void {
+      const now = Date.now()
+      mockedStatSync.mockImplementation((p) => {
+        const name = String(p).split('/').pop() as string
+        const age = ages[name]
+        return {
+          isDirectory: () => age !== undefined,
+          mtimeMs: now - (age ?? 0),
+        } as ReturnType<typeof statSync>
+      })
+    }
+
+    beforeEach(() => {
+      // Reset rmSync — a prior test may have left a throwing implementation
+      // (clearAllMocks clears call history but not implementations).
+      mockedRmSync.mockReset()
+      mockedExistsSync.mockReturnValue(true)
+    })
+
+    it('removes workspaces older than the max age', () => {
+      mockedReaddirSync.mockReturnValue(['old-session'] as never)
+      dirAges({ 'old-session': 3 * HOUR })
+
+      const removed = sweepOrphanWorkspaces(2 * HOUR)
+
+      expect(removed).toBe(1)
+      expect(mockedRmSync).toHaveBeenCalledWith(
+        '/mock-home/.codekin/workspaces/old-session',
+        { recursive: true, force: true },
+      )
+    })
+
+    it('keeps workspaces younger than the max age', () => {
+      mockedReaddirSync.mockReturnValue(['fresh-session'] as never)
+      dirAges({ 'fresh-session': 10 * 60 * 1000 })
+
+      const removed = sweepOrphanWorkspaces(2 * HOUR)
+
+      expect(removed).toBe(0)
+      expect(mockedRmSync).not.toHaveBeenCalled()
+    })
+
+    it('never removes a workspace tied to an active session, even if old', () => {
+      mockedReaddirSync.mockReturnValue(['active-session'] as never)
+      dirAges({ 'active-session': 5 * HOUR })
+
+      const removed = sweepOrphanWorkspaces(2 * HOUR, new Set(['active-session']))
+
+      expect(removed).toBe(0)
+      expect(mockedRmSync).not.toHaveBeenCalled()
+    })
+
+    it('skips non-directory entries', () => {
+      mockedReaddirSync.mockReturnValue(['a-file'] as never)
+      mockedStatSync.mockReturnValue({
+        isDirectory: () => false,
+        mtimeMs: Date.now() - 5 * HOUR,
+      } as ReturnType<typeof statSync>)
+
+      expect(sweepOrphanWorkspaces(2 * HOUR)).toBe(0)
+      expect(mockedRmSync).not.toHaveBeenCalled()
+    })
+
+    it('returns 0 when the workspaces dir does not exist', () => {
+      mockedExistsSync.mockReturnValue(false)
+
+      expect(sweepOrphanWorkspaces(2 * HOUR)).toBe(0)
+      expect(mockedReaddirSync).not.toHaveBeenCalled()
+    })
+
+    it('continues sweeping when one removal fails', () => {
+      mockedReaddirSync.mockReturnValue(['bad-session', 'good-session'] as never)
+      dirAges({ 'bad-session': 3 * HOUR, 'good-session': 3 * HOUR })
+      mockedRmSync.mockImplementationOnce(() => {
+        throw new Error('permission denied')
+      })
+
+      const removed = sweepOrphanWorkspaces(2 * HOUR)
+
+      expect(removed).toBe(1)
+      expect(mockedRmSync).toHaveBeenCalledTimes(2)
     })
   })
 })
