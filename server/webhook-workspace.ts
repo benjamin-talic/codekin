@@ -217,12 +217,15 @@ const ORPHAN_MAX_AGE_MS = 2 * 60 * 60 * 1000
  * leaks a full repo clone (hundreds of MB) forever, eventually exhausting the
  * disk and breaking new reviews.
  *
- * Age-based: only directories older than `maxAgeMs` are removed, so an in-flight
- * review (which completes in minutes) is never touched. Callers may also pass the
- * set of currently-active session IDs to skip as a belt-and-suspenders guard.
+ * Age-based as a fallback only: a directory is removed only if no active
+ * session owns it AND it is older than `maxAgeMs`. WORKSPACES_DIR is shared by
+ * every workspace-backed session (webhook reviews, stepflow, interactive), so
+ * callers MUST pass the full set of live session IDs — not just one subsystem's
+ * — otherwise a long-running session whose top-level dir mtime has gone stale
+ * could be deleted out from under it.
  *
- * @param maxAgeMs        - Minimum age before a workspace is eligible for removal.
- * @param activeSessionIds - Session IDs to always skip, regardless of age.
+ * @param maxAgeMs        - Minimum age before an unowned workspace is eligible for removal.
+ * @param activeSessionIds - IDs of all live workspace-backed sessions; always skipped, regardless of age.
  * @returns The number of workspace directories removed.
  */
 export function sweepOrphanWorkspaces(

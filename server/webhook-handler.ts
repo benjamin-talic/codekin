@@ -190,10 +190,20 @@ export class WebhookHandler extends WebhookHandlerBase<WebhookEvent, WebhookEven
     if (this.orphanSweepTimer.unref) this.orphanSweepTimer.unref()
   }
 
-  /** Remove stale review workspaces, skipping any tied to a currently-active session. */
+  /**
+   * Remove stale workspaces, skipping any tied to a currently-active session.
+   *
+   * WORKSPACES_DIR is shared by every workspace-backed session — webhook
+   * reviews, stepflow runs, and interactive sessions — so the exclude set must
+   * be ALL live session IDs from the SessionManager, not just review sessions.
+   * Otherwise a long-running stepflow session could be deleted out from under a
+   * running process once its top-level dir mtime crossed the age threshold.
+   */
   private sweepOrphanWorkspaces(): void {
     try {
-      sweepOrphanWorkspaces(undefined, new Set(this.reviewSessions.keys()))
+      const activeIds = new Set<string>(this.sessions.list().map(s => s.id))
+      for (const id of this.reviewSessions.keys()) activeIds.add(id)
+      sweepOrphanWorkspaces(undefined, activeIds)
     } catch (err) {
       console.warn('[webhook] Orphan workspace sweep failed:', err)
     }
