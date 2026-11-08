@@ -10,7 +10,7 @@
 import { Command } from 'cmdk'
 import { IconFileText, IconStarFilled, IconArchive, IconCheck } from '@tabler/icons-react'
 import type { Repo, Skill, Module, DocsPickerProps } from '../types'
-import { useThemes, type ThemeId } from '../themes/registry'
+import { THEMES, type ThemeId } from '../themes/registry'
 import { ThemeSwatch } from './ThemeSwatch'
 import type { ArchivedSessionInfo } from '../lib/ccApi'
 
@@ -102,7 +102,6 @@ function archivedDisplayName(session: ArchivedSessionInfo): string {
 }
 
 export function CommandPalette({ open, onClose, repos, globalSkills = [], globalModules = [], onOpenRepo, onSendSkill, onSendModule, onOpenSettings, theme, onSelectTheme, isMobile = false, docs = [], onSelectDoc, archivedSessions = [], onSelectArchived, activeWorkingDir = null }: Props) {
-  const themes = useThemes()
   if (!open) return null
 
   // Active repo first, then starred, then pinned root files, then by path.
@@ -263,7 +262,7 @@ export function CommandPalette({ open, onClose, repos, globalSkills = [], global
                 <span className="text-ink-muted">&#9881;</span>
                 Settings
               </Command.Item>
-              {onSelectTheme && themes.map(t => (
+              {onSelectTheme && THEMES.map(t => (
                 <Command.Item
                   key={`theme-${t.id}`}
                   value={`theme ${t.label} ${t.scheme} color appearance`}

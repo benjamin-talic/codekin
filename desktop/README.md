@@ -187,12 +187,12 @@ What differs from the Mac app:
 
 | Feature | Linux |
 |---|---|
-| Menus | The app menu is a menubar in each window (no Hide / Hide Others / Show All) |
+| Menus | No menubar in the windows (its shortcuts still work); everything is in the menu bar icon's menu |
 | Menu bar icon | A StatusNotifierItem (libayatana-appindicator) with a white icon your bar tints; the click opens its menu |
 | Keep awake | *Keep Computer Awake* holds a `systemd-inhibit --what=idle:sleep` block lock (honoured by hypridle, GNOME, KDE) that ends with the app; closing the lid still suspends |
 | Open at Login | An XDG autostart entry in `~/.config/autostart` (run by uwsm / systemd on Omarchy) |
 | Updates | Off: no update channel, no *Check for Updates…*. Rebuild with the install script |
 | Move to Applications | Not applicable |
 | Wording | *This Computer* instead of *This Mac* |
-| Colors | On Omarchy, the **System** theme follows the desktop theme ([docs/SYSTEM-THEME.md](../docs/SYSTEM-THEME.md)); the install script adds the Omarchy template |
+| Colors | On Omarchy, every window follows the desktop theme ([docs/SYSTEM-THEME.md](../docs/SYSTEM-THEME.md)); the install script adds the Omarchy template |
 | Logs | `~/.local/share/ai.codekin.desktop/logs/server.log` |

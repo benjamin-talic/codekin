@@ -347,6 +347,16 @@ fn build_window(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<WebviewWi
         NewWindowResponse::Deny
     })
     .build()
+    .inspect(hide_linux_menubar)
+}
+
+/// Linux: no menubar in the window, as in other Omarchy / GNOME-style apps.
+/// Its shortcuts (Ctrl+Q, Ctrl+R, the Edit items) stay bound, and every
+/// command is also in the tray menu.
+pub(crate) fn hide_linux_menubar(window: &WebviewWindow) {
+    if cfg!(target_os = "linux") {
+        let _ = window.hide_menu();
+    }
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {

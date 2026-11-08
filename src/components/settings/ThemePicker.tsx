@@ -1,10 +1,10 @@
 /**
- * Theme picker (browser setting): the palettes as swatches, System first in the desktop app.
+ * Theme picker (browser setting): the nine palettes as swatches.
  */
 
 import { IconCheck } from '@tabler/icons-react'
 import { ThemeSwatch } from '../ThemeSwatch'
-import { useThemes } from '../../themes/registry'
+import { THEMES } from '../../themes/registry'
 import type { Settings } from '../../types'
 
 interface Props {
@@ -13,11 +13,10 @@ interface Props {
 }
 
 export function ThemePicker({ theme, onSelect }: Props) {
-  const themes = useThemes()
   return (
     <div>
       <div role="radiogroup" aria-label="Theme" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {themes.map(t => {
+        {THEMES.map(t => {
           const selected = theme === t.id
           return (
             <button

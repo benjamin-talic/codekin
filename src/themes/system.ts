@@ -1,21 +1,31 @@
 /**
- * The System theme: a palette handed to the page by its host — the desktop
- * app, which reads it from a file the desktop environment writes (e.g. an
- * Omarchy theme template) and updates it when the desktop theme changes.
+ * The desktop's palette, forced onto any Codekin page (docs/SYSTEM-THEME.md).
  *
- * The host sets `window.__CODEKIN_SYSTEM_THEME__` (before any page script
- * runs) and dispatches `codekin:system-theme` on `window` after replacing it.
- * The palette uses the generator's theme format (scripts/generate-themes.mjs),
- * so it gets the same ramps and contrast floors as the built-in themes.
- * docs/SYSTEM-THEME.md describes the file format.
+ * The desktop app injects this file (bundled by
+ * desktop/scripts/build-theme-inject.mjs) into every window, before the
+ * page's own scripts, together with `window.__CODEKIN_SYSTEM_THEME__`, and
+ * dispatches `codekin:system-theme` after replacing the palette. It doesn't
+ * need the page's cooperation: it overrides the color custom properties every
+ * Codekin version reads, so a hosted location running an older server is
+ * themed too. Whatever theme the page picked is painted over while a palette
+ * is present.
+ *
+ * The palette uses the generator's theme format (scripts/generate-themes.mjs)
+ * and gets the same ramp derivation and contrast floors as the built-ins.
  */
 
-import { FAMILIES, SYNTAX_TOKENS, paletteRule, type Family, type PaletteDefinition, type Scheme, type SyntaxToken, type ReferenceRamps } from './derive'
 import { ensureContrast } from './color'
+import { FAMILIES, SYNTAX_TOKENS, paletteVars, type Family, type PaletteDefinition, type ReferenceRamps, type Scheme, type SyntaxToken } from './derive'
 import reference from './theme-reference.json'
 
 export const SYSTEM_THEME_EVENT = 'codekin:system-theme'
-const STYLE_ID = 'codekin-system-theme'
+const STYLE_ID = 'codekin-desktop-theme'
+
+/**
+ * Every scope that (re)defines color variables in some theme: the root, and
+ * the transcript and sidebars, which Dark and Light retint locally.
+ */
+const SCOPES = [':root', '.terminal-area', '.app-left-sidebar', '.app-right-sidebar']
 
 declare global {
   interface Window {
@@ -24,7 +34,6 @@ declare global {
 }
 
 export interface SystemPalette extends PaletteDefinition {
-  /** Shown in the theme picker; "System" when absent. */
   name: string
 }
 
@@ -85,40 +94,57 @@ export function meetFloors(neutral: string[]): string[] {
   return out
 }
 
-let cachedRaw: unknown
-let cached: SystemPalette | null = null
-
-/** The host's palette, or null outside the desktop app or when it has none. */
-export function getSystemPalette(): SystemPalette | null {
-  const raw = typeof window === 'undefined' ? undefined : window.__CODEKIN_SYSTEM_THEME__
-  if (raw !== cachedRaw) {
-    cachedRaw = raw
-    cached = parseSystemPalette(raw)
-  }
-  return cached
+/** The palette's custom properties as name → value. */
+export function systemPaletteVars(palette: SystemPalette): Record<string, string> {
+  return Object.fromEntries(paletteVars(reference as ReferenceRamps, palette).filter(e => e !== null))
 }
 
-/** Re-render when the host replaces the palette. */
-export function subscribeSystemPalette(listener: () => void): () => void {
-  window.addEventListener(SYSTEM_THEME_EVENT, listener)
-  return () => { window.removeEventListener(SYSTEM_THEME_EVENT, listener) }
-}
-
-/** The CSS rule for `[data-theme="system"]`. */
+/** The override stylesheet: every variable, `!important`, on every scope that defines colors. */
 export function systemPaletteCss(palette: SystemPalette): string {
-  return paletteRule(reference as ReferenceRamps, '[data-theme="system"]', palette)
+  const vars = systemPaletteVars(palette)
+  const body = Object.entries(vars).map(([k, v]) => `  ${k}: ${v} !important;`).join('\n')
+  return `${SCOPES.join(',\n')} {\n${body}\n  color-scheme: ${palette.scheme};\n}\n`
 }
 
-/** Install (or replace) the System theme's stylesheet. */
-export function installSystemPalette(palette: SystemPalette): void {
-  let style = document.getElementById(STYLE_ID) as HTMLStyleElement | null
-  if (!style) {
-    style = document.createElement('style')
-    style.id = STYLE_ID
-    document.head.appendChild(style)
+/**
+ * Follow the host's palette in this document: install the override, keep
+ * `data-scheme` (the polarity rules) on the palette's scheme even when the
+ * page's own theme code sets it, and give the page its own choice back when
+ * the palette goes away.
+ */
+export function followSystemPalette(win: Window): void {
+  const doc = win.document
+  const root = doc.documentElement
+  let forced: Scheme | null = null
+  let pageScheme = root.dataset.scheme
+
+  const style = doc.createElement('style')
+  style.id = STYLE_ID
+
+  function apply() {
+    const palette = parseSystemPalette(win.__CODEKIN_SYSTEM_THEME__)
+    if (!palette) {
+      style.remove()
+      if (forced && pageScheme) root.dataset.scheme = pageScheme
+      forced = null
+      return
+    }
+    const css = systemPaletteCss(palette)
+    if (style.textContent !== css) style.textContent = css
+    // At document start there is no <head> yet; <html> takes the element and !important wins regardless of order.
+    if (!style.isConnected) (doc.head ?? root).appendChild(style)
+    forced = palette.scheme
+    if (root.dataset.scheme !== forced) root.dataset.scheme = forced
+    doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette.neutral[11])
   }
-  const css = systemPaletteCss(palette)
-  if (style.textContent !== css) style.textContent = css
-  // theme-init.js sets the neutrals inline before first paint; the stylesheet owns them now.
-  for (let i = 1; i <= 12; i++) document.documentElement.style.removeProperty(`--color-neutral-${i}`)
+
+  new MutationObserver(() => {
+    const now = root.dataset.scheme
+    if (!forced || now === forced) return
+    pageScheme = now
+    root.dataset.scheme = forced
+  }).observe(root, { attributes: true, attributeFilter: ['data-scheme'] })
+
+  win.addEventListener(SYSTEM_THEME_EVENT, apply)
+  apply()
 }

@@ -13,31 +13,13 @@
     gruvbox: ['dark', '#211b16'],
     matrix: ['dark', '#101713']
   };
-  // The System theme (src/themes/system.ts): a palette the desktop app sets
-  // before this runs. Paint its neutrals now; the app installs the full ramps.
-  function systemPalette() {
-    var p = window.__CODEKIN_SYSTEM_THEME__;
-    var hex = /^#[0-9a-fA-F]{6}$/;
-    if (!p || (p.scheme !== 'dark' && p.scheme !== 'light') || !p.neutral || p.neutral.length !== 12) return null;
-    for (var i = 0; i < 12; i++) if (!hex.test(p.neutral[i])) return null;
-    return p;
-  }
   try {
     var saved = JSON.parse(localStorage.getItem('codekin-settings') || '{}');
-    var choice = saved && saved.theme;
-    var system = systemPalette();
+    var id = saved && Object.prototype.hasOwnProperty.call(themes, saved.theme) ? saved.theme : 'dark';
     var root = document.documentElement;
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (system && (choice === 'system' || choice === undefined)) {
-      root.dataset.theme = 'system';
-      root.dataset.scheme = system.scheme;
-      for (var n = 0; n < 12; n++) root.style.setProperty('--color-neutral-' + (n + 1), system.neutral[n]);
-      if (meta) meta.setAttribute('content', system.neutral[11]);
-      return;
-    }
-    var id = Object.prototype.hasOwnProperty.call(themes, choice) ? choice : 'dark';
     root.dataset.theme = id;
     root.dataset.scheme = themes[id][0];
+    var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', themes[id][1]);
   } catch (e) {
     // Unreadable storage: keep the Dark defaults from index.html.

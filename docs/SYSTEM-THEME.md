@@ -1,11 +1,11 @@
 # System theme
 
-The desktop app can paint Codekin in the desktop's own colors. When it finds a palette file, the
-theme picker offers **System** as the first theme, and it is the default for anyone who hasn't picked a
-theme. Switching the desktop theme retints open windows within a second, without a reload.
+The desktop app can paint Codekin in the desktop's own colors. When it finds a palette file, every window
+uses it: the local server and any hosted location, whatever Codekin version that server runs, and
+whatever theme is picked in the UI. Switching the desktop theme retints open windows within a second,
+without a reload. Native dialogs follow the palette's dark/light scheme.
 
-In a browser, or in the desktop app without a palette file, there is no System theme. If the choice
-syncs to such a device, that device paints Dark.
+Without a palette file, and in a browser, the picked theme applies as usual.
 
 ## Where the palette comes from
 
@@ -55,9 +55,15 @@ Codekin derives the 12-step ramp of each family from its key, as for the built-i
 moves the text and border steps just far enough to meet the contrast floors in
 [THEME-SELECTOR-SPEC.md](THEME-SELECTOR-SPEC.md) §6, so a low-contrast desktop theme still reads well.
 
-## Page contract
+## How it is applied
 
-The shell sets `window.__CODEKIN_SYSTEM_THEME__` before the page's scripts run, sets it again after
-every page load, and dispatches `codekin:system-theme` on `window` whenever the file changes
-(`null` when it disappears). `src/themes/system.ts` validates the palette and installs the
-`[data-theme="system"]` rule. `public/theme-init.js` paints its neutrals before first paint.
+Before a page's own scripts run, the shell sets `window.__CODEKIN_SYSTEM_THEME__` and injects
+`desktop/src-tauri/src/theme-inject.js`. That file is `src/themes/system.ts` bundled by
+`node desktop/scripts/build-theme-inject.mjs`; it is committed, and a test checks that it is current.
+The script validates the palette and adds one stylesheet that sets every color variable with
+`!important` on `:root`, `.terminal-area` and the two sidebars, which are the scopes the built-in themes
+define colors in. It also holds `data-scheme` on the palette's scheme. The shell sets the palette again
+after every page load, and dispatches `codekin:system-theme` on `window` when the file changes
+(`null` when it disappears, which removes the override).
+
+So keep component colors in the CSS variables: a hard-coded color isn't retinted.

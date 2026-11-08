@@ -4,8 +4,7 @@ import { resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { contrast } from './color'
 import { extractBlock, parseVars, resolveVar } from './cssVars'
-import { applyTheme, availableThemes, defaultTheme, getTheme, SYSTEM_THEME } from './registry'
-import { SYSTEM_THEME_EVENT, getSystemPalette, parseSystemPalette, systemPaletteCss, type SystemPalette } from './system'
+import { SYSTEM_THEME_EVENT, followSystemPalette, parseSystemPalette, systemPaletteVars, type SystemPalette } from './system'
 
 const root = resolve(__dirname, '../..')
 const read = (path: string) => readFileSync(resolve(root, path), 'utf8')
@@ -39,7 +38,8 @@ const palettes = Object.entries(OMARCHY).map(([id, colors]) => {
 })
 
 function tokens(palette: SystemPalette) {
-  const own = parseVars(extractBlock(systemPaletteCss(palette), '[data-theme="system"]'))
+  // The override is !important, so it beats every theme's own declarations.
+  const own = systemPaletteVars(palette)
   const scopes = palette.scheme === 'light' ? [own, lightScheme, base] : [own, base]
   return (token: string) => resolveVar(`--color-${token}`, scopes)
 }
@@ -94,7 +94,7 @@ describe('Omarchy template meets the contrast floors', () => {
       expect(contrast(color(fg), color(bg))).toBeGreaterThanOrEqual(floor)
     })
     it(`${id}: syntax tokens on the code background`, () => {
-      const vars = parseVars(extractBlock(systemPaletteCss(palette), '[data-theme="system"]'))
+      const vars = systemPaletteVars(palette)
       const codeBg = palette.neutral[palette.scheme === 'dark' ? 10 : 9]
       for (const [name, value] of Object.entries(vars).filter(([k]) => k.startsWith('--syntax-') && k !== '--syntax-deletion-bg')) {
         expect(contrast(value, codeBg), name).toBeGreaterThanOrEqual(4.5)
@@ -103,48 +103,53 @@ describe('Omarchy template meets the contrast floors', () => {
   }
 })
 
-describe('System theme in the registry', () => {
-  const palette = palettes[0][1]
+describe('followSystemPalette', () => {
+  const root = document.documentElement
+  const style = () => document.getElementById('codekin-desktop-theme')
+  const settle = () => new Promise(r => setTimeout(r, 0))
+  const set = (id: keyof typeof OMARCHY | null) => {
+    window.__CODEKIN_SYSTEM_THEME__ = id ? JSON.parse(renderOmarchy(TEMPLATE, OMARCHY[id])) : null
+    window.dispatchEvent(new Event(SYSTEM_THEME_EVENT))
+  }
 
   afterEach(() => {
-    delete window.__CODEKIN_SYSTEM_THEME__
-    document.getElementById('codekin-system-theme')?.remove()
+    set(null)
+    style()?.remove()
   })
 
-  it('is offered, and the default, only when the host supplies a palette', () => {
-    expect(getSystemPalette()).toBeNull()
-    expect(availableThemes().map(t => t.id)).not.toContain(SYSTEM_THEME)
-    expect(defaultTheme()).toBe('dark')
-    expect(getTheme(SYSTEM_THEME).id).toBe('dark')
-
+  it('overrides every color scope with !important and forces the scheme', async () => {
+    root.dataset.theme = 'gruvbox'
+    root.dataset.scheme = 'dark'
     window.__CODEKIN_SYSTEM_THEME__ = JSON.parse(renderOmarchy(TEMPLATE, OMARCHY['rose-pine']))
-    expect(availableThemes()[0]).toMatchObject({ id: SYSTEM_THEME, label: 'System (Omarchy)', scheme: 'light' })
-    expect(defaultTheme()).toBe(SYSTEM_THEME)
-  })
-
-  it('applies the palette and follows the host when it changes', () => {
-    window.__CODEKIN_SYSTEM_THEME__ = JSON.parse(renderOmarchy(TEMPLATE, OMARCHY['rose-pine']))
-    applyTheme(SYSTEM_THEME)
-    const root = document.documentElement
-    expect(root.dataset.theme).toBe('system')
+    followSystemPalette(window)
+    const css = style()?.textContent ?? ''
+    expect(css).toMatch(/^:root,\n\.terminal-area,\n\.app-left-sidebar,\n\.app-right-sidebar \{/)
+    expect(css).toContain(`--color-neutral-12: ${palettes[0][1].neutral[11]} !important;`)
+    expect(css).toContain('--syntax-keyword:')
     expect(root.dataset.scheme).toBe('light')
-    expect(document.getElementById('codekin-system-theme')?.textContent).toContain(`--color-neutral-12: ${palette.neutral[11]};`)
+    // The page's own theme code sets its scheme back: the palette's wins.
+    root.dataset.scheme = 'dark'
+    await settle()
+    expect(root.dataset.scheme).toBe('light')
+    expect(root.dataset.theme).toBe('gruvbox')
 
-    window.__CODEKIN_SYSTEM_THEME__ = JSON.parse(renderOmarchy(TEMPLATE, OMARCHY.everforest))
-    window.dispatchEvent(new Event(SYSTEM_THEME_EVENT))
+    set('everforest')
+    expect(style()?.textContent).toContain('--color-neutral-12: #2d353b !important;')
     expect(root.dataset.scheme).toBe('dark')
-    expect(document.getElementById('codekin-system-theme')?.textContent).toContain('--color-neutral-12: #2d353b;')
 
-    // Without a palette System paints as Dark.
-    window.__CODEKIN_SYSTEM_THEME__ = null
-    window.dispatchEvent(new Event(SYSTEM_THEME_EVENT))
-    expect(root.dataset.theme).toBe('dark')
+    // No palette: the override goes and the page gets its own scheme back.
+    root.dataset.scheme = 'light'
+    await settle()
+    set(null)
+    expect(style()).toBeNull()
+    expect(root.dataset.scheme).toBe('light')
   })
 
-  it('leaves a built-in choice alone when the palette changes', () => {
-    applyTheme('gruvbox')
-    window.__CODEKIN_SYSTEM_THEME__ = JSON.parse(renderOmarchy(TEMPLATE, OMARCHY.everforest))
-    window.dispatchEvent(new Event(SYSTEM_THEME_EVENT))
-    expect(document.documentElement.dataset.theme).toBe('gruvbox')
+  it('does nothing without a valid palette', () => {
+    window.__CODEKIN_SYSTEM_THEME__ = { scheme: 'dark', neutral: [] }
+    root.dataset.scheme = 'dark'
+    followSystemPalette(window)
+    expect(style()).toBeNull()
+    expect(root.dataset.scheme).toBe('dark')
   })
 })

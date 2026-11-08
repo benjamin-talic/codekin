@@ -25,10 +25,14 @@ pub(crate) fn open(app: &AppHandle) {
         return;
     }
     let opener = app.clone();
-    let _ = WebviewWindowBuilder::new(
+    // It moves on to the local UI (Remote access), so it takes the desktop palette too.
+    let built = crate::theme::attach(
         app,
-        WELCOME,
-        WebviewUrl::App("index.html?view=welcome".into()),
+        WebviewWindowBuilder::new(
+            app,
+            WELCOME,
+            WebviewUrl::App("index.html?view=welcome".into()),
+        ),
     )
     .title("Welcome to Codekin")
     .inner_size(560.0, 560.0)
@@ -41,6 +45,9 @@ pub(crate) fn open(app: &AppHandle) {
         local
     })
     .build();
+    if let Ok(w) = built {
+        crate::hide_linux_menubar(&w);
+    }
 }
 
 fn close(app: &AppHandle) {

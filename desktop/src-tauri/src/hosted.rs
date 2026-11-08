@@ -306,6 +306,7 @@ fn build_location_window(
         None => builder.inner_size(1400.0, 900.0),
     };
     let w = builder.build()?;
+    crate::hide_linux_menubar(&w);
     if visible {
         let _ = w.set_focus();
     }
@@ -496,7 +497,7 @@ fn open_manager(app: &AppHandle, mode: &str) {
     }
     let path = format!("index.html?{}", url.query().unwrap_or_default());
     let opener = app.clone();
-    let _ = WebviewWindowBuilder::new(app, MANAGER, WebviewUrl::App(path.into()))
+    let built = WebviewWindowBuilder::new(app, MANAGER, WebviewUrl::App(path.into()))
         .title("Locations")
         .inner_size(560.0, 520.0)
         .min_inner_size(420.0, 360.0)
@@ -508,6 +509,9 @@ fn open_manager(app: &AppHandle, mode: &str) {
             local
         })
         .build();
+    if let Ok(w) = built {
+        crate::hide_linux_menubar(&w);
+    }
 }
 
 /// Sign the location out on the relay and delete its data store. The relay

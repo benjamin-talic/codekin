@@ -1,6 +1,6 @@
-//! System theme (docs/SYSTEM-THEME.md): hand the desktop's color palette to
-//! the Codekin UI so its System theme matches the rest of the desktop, and
-//! retint open windows when the desktop theme changes.
+//! System theme (docs/SYSTEM-THEME.md): paint every Codekin window in the
+//! desktop's palette, whatever server it shows, and retint open windows when
+//! the desktop theme changes.
 //!
 //! The palette is a JSON file in Codekin's theme format. Where it comes from:
 //! - `CODEKIN_DESKTOP_THEME_FILE`, if set (any platform);
@@ -8,18 +8,26 @@
 //!   renders it from a template on every theme change
 //!   (desktop/linux/omarchy/codekin.json.tpl, installed by install-linux.sh).
 //!
-//! Each window gets the palette as `window.__CODEKIN_SYSTEM_THEME__` before
-//! its scripts run, again after every page load, and with a
-//! `codekin:system-theme` event whenever the file changes. The file is
-//! polled: it is replaced by a directory rename on every theme switch, which
-//! a watch on the file itself would miss.
+//! Each window gets, before its own scripts run, the palette as
+//! `window.__CODEKIN_SYSTEM_THEME__` and `theme-inject.js` (generated from
+//! src/themes/system.ts by desktop/scripts/build-theme-inject.mjs), which
+//! overrides the page's color variables. The palette is set again after every
+//! page load, and with a `codekin:system-theme` event whenever the file
+//! changes. The file is polled: it is replaced by a directory rename on every
+//! theme switch, which a watch on the file itself would miss.
+//!
+//! Native parts (dialogs, and the GTK widgets on Linux) follow the palette's
+//! dark/light scheme.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Manager, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Manager, Theme, WebviewWindowBuilder, Wry};
+
+/// The page-side half: src/themes/system-inject.ts, bundled.
+const INJECT: &str = include_str!("theme-inject.js");
 
 /// Larger files are not palettes.
 const MAX_BYTES: u64 = 64 * 1024;
@@ -68,9 +76,19 @@ pub fn update_script(palette: Option<&str>) -> String {
 /// Runs before the page's own scripts, so the first paint already has it.
 fn init_script(palette: Option<&str>) -> String {
     format!(
-        "window.__CODEKIN_SYSTEM_THEME__ = {};",
+        "window.__CODEKIN_SYSTEM_THEME__ = {};\n{INJECT}",
         palette.unwrap_or("null")
     )
+}
+
+/// The palette's scheme as a native window theme; `None` follows the OS.
+pub fn native_theme(palette: Option<&str>) -> Option<Theme> {
+    let value: serde_json::Value = serde_json::from_str(palette?).ok()?;
+    match value.get("scheme")?.as_str()? {
+        "dark" => Some(Theme::Dark),
+        "light" => Some(Theme::Light),
+        _ => None,
+    }
 }
 
 /// The followed file and its last palette.
@@ -113,6 +131,7 @@ pub(crate) fn attach<'a>(
     }
     let initial = theme.current();
     builder
+        .theme(native_theme(initial.as_deref()))
         .initialization_script(init_script(initial.as_deref()))
         .on_page_load(|window, payload| {
             if payload.event() != PageLoadEvent::Finished {
@@ -147,8 +166,10 @@ pub(crate) fn watch(app: &AppHandle) {
                 current.clone_from(&next);
             }
             let script = update_script(next.as_deref());
+            let native = native_theme(next.as_deref());
             for window in app.webview_windows().into_values() {
                 let _ = window.eval(&script);
+                let _ = window.set_theme(native);
             }
         });
 }
@@ -232,6 +253,26 @@ mod tests {
         );
         assert!(update_script(Some("{\"a\":1}"))
             .starts_with("window.__CODEKIN_SYSTEM_THEME__ = {\"a\":1};"));
-        assert_eq!(init_script(None), "window.__CODEKIN_SYSTEM_THEME__ = null;");
+        let init = init_script(None);
+        assert!(init.starts_with("window.__CODEKIN_SYSTEM_THEME__ = null;\n"));
+        assert!(
+            init.contains("codekin:system-theme"),
+            "the injected follower is included"
+        );
+    }
+
+    #[test]
+    fn native_parts_follow_the_scheme() {
+        assert_eq!(
+            native_theme(Some(r#"{"scheme":"dark"}"#)),
+            Some(Theme::Dark)
+        );
+        assert_eq!(
+            native_theme(Some(r#"{"scheme":"light"}"#)),
+            Some(Theme::Light)
+        );
+        assert_eq!(native_theme(Some(r#"{"scheme":"dim"}"#)), None);
+        assert_eq!(native_theme(Some("{}")), None);
+        assert_eq!(native_theme(None), None);
     }
 }
