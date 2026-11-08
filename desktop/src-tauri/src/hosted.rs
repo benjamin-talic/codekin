@@ -108,7 +108,7 @@ fn fill_menu(
     menu.append(&CheckMenuItem::with_id(
         app,
         "loc:this-mac",
-        "This Mac",
+        crate::protocol::THIS_DEVICE,
         true,
         current.is_none(),
         None::<&str>,

@@ -18,15 +18,15 @@
  *
  * Usage: node scripts/bundle-server.mjs [--target darwin-arm64|linux-x64|linux-arm64] [--skip-smoke-test]
  *
- * The target defaults to darwin-arm64, the only app target in v1. The target
- * must match the build host: native dependencies are installed by running the
- * pinned Node, which can't run on another platform. linux-* targets exist so
- * the payload and smoke test can be checked on a Linux machine.
+ * The target defaults to the build host (darwin-arm64 for the macOS app,
+ * linux-arm64 / linux-x64 for the Linux app), and must match it: native
+ * dependencies are installed by running the pinned Node, which can't run on
+ * another platform.
  */
 
 import { execFileSync, spawnSync } from 'child_process'
 import { createHash } from 'crypto'
-import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { chmodSync, copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { arch as hostArch, platform as hostPlatform, tmpdir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { fileURLToPath } from 'url'
@@ -41,8 +41,14 @@ export const TARGETS = {
   'linux-arm64': { platform: 'linux', arch: 'arm64', triple: 'aarch64-unknown-linux-gnu' },
 }
 
-export function parseArgs(argv) {
-  const opts = { target: 'darwin-arm64', smokeTest: true }
+/** The target this host builds by default, or darwin-arm64 when the host is not a supported target. */
+export function hostTarget(host = { platform: hostPlatform(), arch: hostArch() }) {
+  const name = `${host.platform}-${host.arch}`
+  return TARGETS[name] ? name : 'darwin-arm64'
+}
+
+export function parseArgs(argv, host) {
+  const opts = { target: hostTarget(host), smokeTest: true }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--target') opts.target = argv[++i]
@@ -144,6 +150,17 @@ export function nativeAddonPlan(files, target) {
   return { remove, sign }
 }
 
+/** rename, or copy + remove when the two paths are on different filesystems (a tmpfs /tmp on Linux). */
+export function moveDir(from, to, rename = renameSync) {
+  try {
+    rename(from, to)
+  } catch (err) {
+    if (err?.code !== 'EXDEV') throw err
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true })
+    rmSync(from, { recursive: true, force: true })
+  }
+}
+
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { stdio: 'inherit', ...opts })
   if (r.error) throw r.error
@@ -160,7 +177,7 @@ export function pinnedNodeEnv(nodeBinDir, base = process.env) {
   return { ...withoutNpmEnv(base), PATH: `${nodeBinDir}:${base.PATH ?? ''}`, NODE_ENV: 'production' }
 }
 
-export async function bundleServer({ target = 'darwin-arm64', smokeTest = true } = {}) {
+export async function bundleServer({ target = hostTarget(), smokeTest = true } = {}) {
   assertHostMatches(target)
   const pin = readRuntimePin()
   const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf-8'))
@@ -188,7 +205,7 @@ export async function bundleServer({ target = 'darwin-arm64', smokeTest = true }
     run('tar', ['-xzf', tgz, '-C', work])
     rmSync(buildDir, { recursive: true, force: true })
     mkdirSync(buildDir, { recursive: true })
-    renameSync(join(work, 'package'), payloadDir)
+    moveDir(join(work, 'package'), payloadDir)
     copyFileSync(join(REPO_ROOT, 'package-lock.json'), join(payloadDir, 'package-lock.json'))
 
     // 3. Pinned Node, then production dependencies built for it.

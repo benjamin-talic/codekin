@@ -357,25 +357,34 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         None::<&str>,
     )?;
     let welcome = MenuItem::with_id(app, "welcome", "Welcome…", true, None::<&str>)?;
-    let app_menu = Submenu::with_items(
-        app,
-        "Codekin",
-        true,
-        &[
-            &PredefinedMenuItem::about(app, Some("About Codekin"), None)?,
-            &check_updates,
-            &welcome,
-            &PredefinedMenuItem::separator(app)?,
-            &restart,
-            &logs,
-            &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, None)?,
-            &PredefinedMenuItem::hide_others(app, None)?,
-            &PredefinedMenuItem::show_all(app, None)?,
-            &PredefinedMenuItem::separator(app)?,
-            &quit,
-        ],
-    )?;
+    let about = PredefinedMenuItem::about(app, Some("About Codekin"), None)?;
+    let sep = || PredefinedMenuItem::separator(app);
+    let (sep1, sep2, sep3) = (sep()?, sep()?, sep()?);
+    let hide = PredefinedMenuItem::hide(app, None)?;
+    let hide_others = PredefinedMenuItem::hide_others(app, None)?;
+    let show_all = PredefinedMenuItem::show_all(app, None)?;
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = vec![&about];
+    if updater::supported() {
+        items.push(&check_updates);
+    }
+    items.extend([
+        &welcome as &dyn tauri::menu::IsMenuItem<tauri::Wry>,
+        &sep1,
+        &restart,
+        &logs,
+        &sep2,
+    ]);
+    // Hide / Hide Others / Show All are macOS app-menu items with no Linux equivalent.
+    if cfg!(target_os = "macos") {
+        items.extend([
+            &hide as &dyn tauri::menu::IsMenuItem<tauri::Wry>,
+            &hide_others,
+            &show_all,
+            &sep3,
+        ]);
+    }
+    items.push(&quit);
+    let app_menu = Submenu::with_items(app, "Codekin", true, &items)?;
     // The webview needs these for copy / paste / undo in text fields.
     let edit = Submenu::with_items(
         app,
@@ -411,6 +420,15 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(app, &[&app_menu, &edit, &view, &location, &window])
 }
 
+#[cfg(target_os = "macos")]
+const KEEP_AWAKE_LABEL: &str = "Keep Mac Awake";
+#[cfg(not(target_os = "macos"))]
+const KEEP_AWAKE_LABEL: &str = "Keep Computer Awake";
+#[cfg(target_os = "macos")]
+const KEEP_AWAKE_NOTE: &str = "  Sleeps anyway with the lid closed on battery";
+#[cfg(not(target_os = "macos"))]
+const KEEP_AWAKE_NOTE: &str = "  Sleeps anyway when the lid is closed";
+
 /// The menu bar icon (`tray-icon`): open, Keep Mac awake, Open at login,
 /// Restart Server, Show Logs, Quit. Its items share the app menu's handlers.
 fn build_tray(app: &AppHandle, prefs: &Prefs) -> tauri::Result<BackgroundState> {
@@ -418,19 +436,14 @@ fn build_tray(app: &AppHandle, prefs: &Prefs) -> tauri::Result<BackgroundState> 
     let keep_awake = CheckMenuItem::with_id(
         app,
         "keep_awake",
-        "Keep Mac Awake",
+        KEEP_AWAKE_LABEL,
         background::keep_awake_supported(),
         prefs.keep_awake,
         None::<&str>,
     )?;
     // Menus have no tooltips on macOS: say what keep-awake can't do in the menu itself.
-    let keep_awake_note = MenuItem::with_id(
-        app,
-        "keep_awake_note",
-        "  Sleeps anyway with the lid closed on battery",
-        false,
-        None::<&str>,
-    )?;
+    let keep_awake_note =
+        MenuItem::with_id(app, "keep_awake_note", KEEP_AWAKE_NOTE, false, None::<&str>)?;
     let login_enabled = app.autolaunch().is_enabled().unwrap_or(false);
     let login = CheckMenuItem::with_id(
         app,
@@ -458,7 +471,12 @@ fn build_tray(app: &AppHandle, prefs: &Prefs) -> tauri::Result<BackgroundState> 
             &MenuItem::with_id(app, "quit", "Quit Codekin", true, None::<&str>)?,
         ],
     )?;
+    // macOS tints the black template icon itself. Omarchy and other Linux
+    // trays tint by the source's luminance, so Linux ships a white one.
+    #[cfg(target_os = "macos")]
     let icon = Image::from_bytes(include_bytes!("../icons/tray@2x.png"))?;
+    #[cfg(not(target_os = "macos"))]
+    let icon = Image::from_bytes(include_bytes!("../icons/tray-light@2x.png"))?;
     TrayIconBuilder::with_id("codekin")
         .icon(icon)
         .icon_as_template(true)

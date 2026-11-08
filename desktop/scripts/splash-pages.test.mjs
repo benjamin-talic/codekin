@@ -10,9 +10,10 @@ const html = readFileSync(join(SPLASH, 'index.html'), 'utf-8').replace(/<script[
 const script = readFileSync(join(SPLASH, 'splash.js'), 'utf-8')
 
 /** Load the page at `?query`, run splash.js, and record form submissions and IPC calls. */
-function load(query, reply = () => Promise.resolve()) {
+function load(query, reply = () => Promise.resolve(), userAgent) {
   const dom = new JSDOM(html, { url: `tauri://localhost/index.html?${query}`, runScripts: 'outside-only' })
   const { window } = dom
+  if (userAgent) Object.defineProperty(window.navigator, 'userAgent', { value: userAgent })
   const submitted = []
   const invoked = []
   window.HTMLFormElement.prototype.submit = function () {
@@ -123,5 +124,23 @@ describe('welcome page', () => {
     await tick()
     expect(document.getElementById('welcome-error').hidden).toBe(false)
     expect(document.getElementById('welcome-error').textContent).toBe('Use an https:// address.')
+  })
+})
+
+describe('device name', () => {
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)'
+  const LINUX = 'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/605.1.15 (KHTML, like Gecko)'
+  const text = (ua) => load('view=welcome', undefined, ua).document.body.textContent
+
+  it('says this Mac on a Mac', () => {
+    expect(text(MAC)).toContain('Start with this Mac')
+    expect(text(MAC)).toContain('Switch to This Mac')
+  })
+
+  it('says this computer elsewhere', () => {
+    const t = text(LINUX)
+    expect(t).toContain('Start with this computer')
+    expect(t).toContain('Switch to This Computer')
+    expect(t).not.toMatch(/\bMac\b/)
   })
 })

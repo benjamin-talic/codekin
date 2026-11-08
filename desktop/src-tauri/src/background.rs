@@ -8,9 +8,15 @@
 //! closes on battery; the menu says so.
 //!
 //! App Nap is opted out of statically with `NSAppSleepDisabled` in Info.plist.
+//!
+//! On Linux it runs `systemd-inhibit --what=idle:sleep … tail --pid=<app pid>
+//! -f /dev/null`: a logind block inhibitor (honoured by hypridle, GNOME, KDE)
+//! that likewise ends by itself when the app exits. Like on a Mac, closing the
+//! lid still suspends (logind's `LidSwitchIgnoreInhibited=yes` default).
 
 use crate::locations::Location;
 use serde::{Deserialize, Serialize};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -110,10 +116,44 @@ impl Prefs {
 
 /// Whether this platform supports keep-awake.
 pub fn keep_awake_supported() -> bool {
-    cfg!(target_os = "macos") && Path::new(CAFFEINATE).exists()
+    (cfg!(target_os = "macos") || cfg!(target_os = "linux"))
+        && Path::new(KEEP_AWAKE_PROGRAM).exists()
 }
 
-const CAFFEINATE: &str = "/usr/bin/caffeinate";
+#[cfg(not(target_os = "linux"))]
+const KEEP_AWAKE_PROGRAM: &str = "/usr/bin/caffeinate";
+#[cfg(target_os = "linux")]
+const KEEP_AWAKE_PROGRAM: &str = "/usr/bin/systemd-inhibit";
+
+/// Arguments for [`KEEP_AWAKE_PROGRAM`]: hold the idle-sleep assertion until `pid` exits.
+pub fn keep_awake_args(pid: u32) -> Vec<String> {
+    if cfg!(target_os = "linux") {
+        vec![
+            "--what=idle:sleep".into(),
+            "--who=Codekin".into(),
+            "--why=Keeping agent sessions running".into(),
+            "--mode=block".into(),
+            "tail".into(),
+            format!("--pid={pid}"),
+            "-f".into(),
+            "/dev/null".into(),
+        ]
+    } else {
+        // -i: prevent idle system sleep; -w: until this process exits.
+        vec!["-i".into(), "-w".into(), pid.to_string()]
+    }
+}
+
+/// Stop a keep-awake child and everything it started (its own process group:
+/// systemd-inhibit's `tail` child), then reap it.
+fn stop_child(mut child: Child) {
+    // SAFETY: the child leads its own process group (see `set`).
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
 
 /// The idle-sleep assertion, held by a `caffeinate` child while enabled.
 pub struct KeepAwake {
@@ -123,7 +163,7 @@ pub struct KeepAwake {
 
 impl Default for KeepAwake {
     fn default() -> Self {
-        KeepAwake::with_program(CAFFEINATE)
+        KeepAwake::with_program(KEEP_AWAKE_PROGRAM)
     }
 }
 
@@ -156,16 +196,15 @@ impl KeepAwake {
     /// Hold or release the assertion. Returns whether it is now held.
     pub fn set(&self, enabled: bool) -> bool {
         let mut guard = self.child.lock().unwrap();
-        if let Some(mut child) = guard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Some(child) = guard.take() {
+            stop_child(child);
         }
         if !enabled {
             return false;
         }
-        // -i: prevent idle system sleep; -w: until this process exits.
         let spawned = Command::new(&self.program)
-            .args(["-i", "-w", &std::process::id().to_string()])
+            .args(keep_awake_args(std::process::id()))
+            .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -183,9 +222,8 @@ impl KeepAwake {
 impl Drop for KeepAwake {
     fn drop(&mut self) {
         if let Ok(mut guard) = self.child.lock() {
-            if let Some(mut child) = guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
+            if let Some(child) = guard.take() {
+                stop_child(child);
             }
         }
     }
@@ -357,7 +395,7 @@ mod tests {
         let first = ka.pid().unwrap();
         let args = command_line(first).expect("child is running");
         assert!(
-            args.ends_with(&format!("-i -w {}", std::process::id())),
+            args.ends_with(&keep_awake_args(std::process::id()).join(" ")),
             "args: {args}"
         );
 
@@ -373,6 +411,18 @@ mod tests {
         assert!(ka.pid().is_none());
         assert!(!alive(second));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn keep_awake_args_wait_for_the_app() {
+        let args = keep_awake_args(42).join(" ");
+        if cfg!(target_os = "linux") {
+            assert!(args.starts_with("--what=idle:sleep "), "{args}");
+            assert!(args.contains("--mode=block"), "{args}");
+            assert!(args.ends_with("tail --pid=42 -f /dev/null"), "{args}");
+        } else {
+            assert_eq!(args, "-i -w 42");
+        }
     }
 
     #[test]

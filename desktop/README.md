@@ -1,6 +1,7 @@
 # Codekin desktop app
 
-Native macOS (Apple Silicon) app that bundles the Codekin server and its own Node runtime.
+Native macOS (Apple Silicon) app that bundles the Codekin server and its own Node runtime. It also
+builds and runs on Linux (tested on Omarchy / Hyprland, aarch64): see [Linux](#linux).
 Plan and status: [docs/DESKTOP-APP-TAURI-PLAN.md](../docs/DESKTOP-APP-TAURI-PLAN.md).
 
 Two parts: the **server payload** the app ships (`scripts/`), and the **Tauri shell** (`src-tauri/`,
@@ -15,8 +16,7 @@ npm run build
 npx tsc -p server/tsconfig.json
 
 # Then build the payload and run the isolated smoke test.
-node desktop/scripts/bundle-server.mjs                     # darwin-arm64, on an Apple Silicon Mac
-node desktop/scripts/bundle-server.mjs --target linux-x64  # same steps, checkable on Linux
+node desktop/scripts/bundle-server.mjs                     # the host's target: darwin-arm64, linux-arm64 or linux-x64
 ```
 
 Output (all gitignored):
@@ -161,3 +161,37 @@ A release build launched from outside `/Applications` or `~/Applications` (for e
 where macOS runs it from a temporary read-only path) offers to copy itself to Applications and reopen from
 there, before its server starts. `CODEKIN_SKIP_MOVE_CHECK=1` skips this; CI uses it to launch the build output
 directly.
+
+## Linux
+
+The same shell builds on Linux with WebKitGTK. There is no published Linux release: build and install
+it from a checkout with one script.
+
+```bash
+# Toolchain (any way you like; mise shown) and system libraries (Arch / Omarchy shown).
+mise use -g rust node@24
+sudo pacman -S --needed webkit2gtk-4.1 libayatana-appindicator librsvg base-devel
+
+desktop/scripts/install-linux.sh              # build everything, then install for this user
+desktop/scripts/install-linux.sh --no-build   # reinstall the last build
+desktop/scripts/install-linux.sh --uninstall  # remove the app (keeps ~/.config/codekin and ~/.codekin)
+```
+
+It installs to `~/.local/share/codekin-desktop/<version>/` (`bin/` + `lib/Codekin/`, the layout Tauri
+expects outside a package), a `codekin-desktop` launcher in `~/.local/bin`, and a `.desktop` entry that
+also registers the `codekin://` sign-in handoff. Quit the running app before reinstalling the same version.
+`tauri build` on Linux also produces `.deb` / `.rpm` packages (`tauri.linux.conf.json`) if you drop
+`--no-bundle`.
+
+What differs from the Mac app:
+
+| Feature | Linux |
+|---|---|
+| Menus | The app menu is a menubar in each window (no Hide / Hide Others / Show All) |
+| Menu bar icon | A StatusNotifierItem (libayatana-appindicator) with a white icon your bar tints; the click opens its menu |
+| Keep awake | *Keep Computer Awake* holds a `systemd-inhibit --what=idle:sleep` block lock (honoured by hypridle, GNOME, KDE) that ends with the app; closing the lid still suspends |
+| Open at Login | An XDG autostart entry in `~/.config/autostart` (run by uwsm / systemd on Omarchy) |
+| Updates | Off: no update channel, no *Check for Updates…*. Rebuild with the install script |
+| Move to Applications | Not applicable |
+| Wording | *This Computer* instead of *This Mac* |
+| Logs | `~/.local/share/ai.codekin.desktop/logs/server.log` |

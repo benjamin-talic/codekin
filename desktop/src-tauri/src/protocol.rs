@@ -2,6 +2,16 @@
 //! "Launcher contract (implemented)"). Pure functions with no Tauri or process
 //! dependencies, so they're unit-tested on any host.
 
+/// The local machine's name in menus ("This Mac" / "This Computer").
+#[cfg(target_os = "macos")]
+pub const THIS_DEVICE: &str = "This Mac";
+#[cfg(not(target_os = "macos"))]
+pub const THIS_DEVICE: &str = "This Computer";
+#[cfg(target_os = "macos")]
+const THIS_DEVICE_POSSESSIVE: &str = "this Mac's";
+#[cfg(not(target_os = "macos"))]
+const THIS_DEVICE_POSSESSIVE: &str = "this computer's";
+
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -160,7 +170,7 @@ pub fn explain(event: &Event) -> Option<(&'static str, String)> {
         Event::AuthError { port, source } => (
             "auth_error",
             format!(
-                "A Codekin server on port {port} rejected this Mac's credential ({}). Fix AUTH_TOKEN / AUTH_TOKEN_FILE in ~/.config/codekin/env, or stop that server.",
+                "A Codekin server on port {port} rejected {THIS_DEVICE_POSSESSIVE} credential ({}). Fix AUTH_TOKEN / AUTH_TOKEN_FILE in ~/.config/codekin/env, or stop that server.",
                 source.as_deref().unwrap_or("unknown source")
             ),
         ),

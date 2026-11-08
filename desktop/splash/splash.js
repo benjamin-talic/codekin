@@ -3,6 +3,21 @@
 // location's browser sign-in) and locations (the location manager). Buttons
 // call the shell's commands. Text is set with textContent only.
 (function () {
+  // The pages say "this Mac"; elsewhere (Linux) it's "this computer", and the
+  // location name "This Mac" is "This Computer", as in the shell's menus.
+  const ON_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent)
+  function device(text) {
+    if (ON_MAC) return text
+    return text.replace(/This Mac\b/g, 'This Computer').replace(/this Mac\b/g, 'this computer')
+  }
+  function localizeDevice(root) {
+    if (ON_MAC) return
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeValue.indexOf('Mac') !== -1) n.nodeValue = device(n.nodeValue)
+    }
+  }
+  localizeDevice(document.body)
   const params = new URLSearchParams(location.search)
   const view = params.get('view')
   const STATUS = {
@@ -15,7 +30,7 @@
     data_newer: 'This app is older than your Codekin data',
     data_in_use: 'Another Codekin server is running',
     port_conflict: 'The Codekin port is taken',
-    auth_error: "Codekin didn't accept this Mac's credential",
+    auth_error: device("Codekin didn't accept this Mac's credential"),
   }
 
   function invoke(cmd, args) {
@@ -179,7 +194,7 @@
             rename.textContent = 'Save'
           })
           li.querySelector('[data-action=remove]').addEventListener('click', function () {
-            const sure = window.confirm('Remove ' + loc.name + '? This Mac signs out of it and forgets its data.')
+            const sure = window.confirm('Remove ' + loc.name + device('? This Mac signs out of it and forgets its data.'))
             if (!sure) return
             invoke('location_remove', { id: loc.id }).then(render, fail)
           })

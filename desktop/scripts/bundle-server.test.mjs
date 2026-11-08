@@ -1,7 +1,7 @@
 /** Tests for the payload builder's checks (desktop/scripts/bundle-server.mjs). No network, no real build. */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createHash } from 'crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
@@ -13,6 +13,7 @@ import {
   assertLockfileMatches,
   fetchNode,
   parseArgs,
+  moveDir,
   pinnedNodeEnv,
   readRuntimePin,
   withoutNpmEnv,
@@ -25,8 +26,11 @@ afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 const sha = (buf) => createHash('sha256').update(buf).digest('hex')
 
 describe('parseArgs', () => {
-  it('defaults to darwin-arm64 with the smoke test', () => {
-    expect(parseArgs([])).toEqual({ target: 'darwin-arm64', smokeTest: true })
+  it('defaults to the host target with the smoke test', () => {
+    expect(parseArgs([], { platform: 'darwin', arch: 'arm64' })).toEqual({ target: 'darwin-arm64', smokeTest: true })
+    expect(parseArgs([], { platform: 'linux', arch: 'arm64' })).toEqual({ target: 'linux-arm64', smokeTest: true })
+    expect(parseArgs([], { platform: 'linux', arch: 'x64' }).target).toBe('linux-x64')
+    expect(parseArgs([], { platform: 'win32', arch: 'x64' }).target).toBe('darwin-arm64')
   })
   it('accepts a target and skipping the smoke test', () => {
     expect(parseArgs(['--target', 'linux-x64', '--skip-smoke-test'])).toEqual({ target: 'linux-x64', smokeTest: false })
@@ -143,5 +147,24 @@ describe('nativeAddonPlan', () => {
     expect(plan.sign).toEqual([])
     expect(plan.remove).not.toContain('node_modules/better-sqlite3/prebuilds/linux-x64.node')
     expect(plan.remove).toContain('node_modules/better-sqlite3/prebuilds/linuxmusl-x64.node')
+  })
+})
+
+describe('moveDir', () => {
+  it('copies and removes the source when rename crosses filesystems', () => {
+    const root = mkdtempSync(join(tmpdir(), 'codekin-move-'))
+    const from = join(root, 'from')
+    mkdirSync(join(from, 'nested'), { recursive: true })
+    writeFileSync(join(from, 'nested', 'f.txt'), 'x')
+    const exdev = () => { throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' }) }
+    moveDir(from, join(root, 'to'), exdev)
+    expect(readFileSync(join(root, 'to', 'nested', 'f.txt'), 'utf-8')).toBe('x')
+    expect(existsSync(from)).toBe(false)
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('rethrows other rename errors', () => {
+    const eacces = () => { throw Object.assign(new Error('EACCES'), { code: 'EACCES' }) }
+    expect(() => moveDir('/a', '/b', eacces)).toThrow(/EACCES/)
   })
 })

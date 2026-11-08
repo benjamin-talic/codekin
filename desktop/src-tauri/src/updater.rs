@@ -26,9 +26,18 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(40);
 
 static IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
+/// Whether this build updates itself. Only the macOS app has a signed update
+/// channel; a Linux install is rebuilt from source (desktop/README.md).
+pub fn supported() -> bool {
+    cfg!(target_os = "macos")
+}
+
 /// Background checks: shortly after launch, then daily. Release builds only.
 pub fn schedule(app: &AppHandle) {
-    if cfg!(debug_assertions) || std::env::var_os("CODEKIN_DISABLE_UPDATES").is_some() {
+    if !supported()
+        || cfg!(debug_assertions)
+        || std::env::var_os("CODEKIN_DISABLE_UPDATES").is_some()
+    {
         return;
     }
     let app = app.clone();
@@ -45,6 +54,9 @@ pub fn schedule(app: &AppHandle) {
 
 /// "Check for Updates…" from the menu: always reports the outcome.
 pub fn check_now(app: &AppHandle) {
+    if !supported() {
+        return;
+    }
     let app = app.clone();
     std::thread::spawn(move || check(&app, true));
 }
