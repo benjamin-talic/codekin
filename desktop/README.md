@@ -188,7 +188,7 @@ What differs from the Mac app:
 
 | Feature | Linux |
 |---|---|
-| Menus | No menubar in the windows (its shortcuts still work); everything is in the menu bar icon's menu |
+| Menus | No app menu or menubar; every command is in the menu bar icon's menu (so no Ctrl+Q / Ctrl+R shortcuts) |
 | Menu bar icon | A StatusNotifierItem (libayatana-appindicator) with a white icon your bar tints; the click opens its menu |
 | Keep awake | *Keep Computer Awake* holds a `systemd-inhibit --what=idle:sleep` block lock (honoured by hypridle, GNOME, KDE) that ends with the app; closing the lid still suspends |
 | Open at Login | An XDG autostart entry in `~/.config/autostart` (run by uwsm / systemd on Omarchy) |

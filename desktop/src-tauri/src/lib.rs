@@ -347,18 +347,9 @@ fn build_window(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<WebviewWi
         NewWindowResponse::Deny
     })
     .build()
-    .inspect(hide_linux_menubar)
 }
 
-/// Linux: no menubar in the window, as in other Omarchy / GNOME-style apps.
-/// Its shortcuts (Ctrl+Q, Ctrl+R, the Edit items) stay bound, and every
-/// command is also in the tray menu.
-pub(crate) fn hide_linux_menubar(window: &WebviewWindow) {
-    if cfg!(target_os = "linux") {
-        let _ = window.hide_menu();
-    }
-}
-
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let restart = MenuItem::with_id(app, "restart_server", "Restart Server", false, None::<&str>)?;
     let logs = MenuItem::with_id(app, "show_logs", "Show Logs", true, None::<&str>)?;
@@ -697,7 +688,7 @@ pub fn run() {
     let (ctl_tx, ctl_rx) = mpsc::channel::<Ctl>();
     let ctl_rx = Mutex::new(Some(ctl_rx));
 
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // First: a second launch focuses the existing window instead of starting another supervisor.
         // With its deep-link feature it also forwards `codekin://` links that
         // reach a second instance (Linux / Windows) to the deep-link plugin.
@@ -729,8 +720,13 @@ pub fn run() {
             welcome::welcome_web,
             welcome::welcome_open_remote_access,
             welcome::welcome_close,
-        ])
-        .menu(build_menu)
+        ]);
+    // Linux: no app menu, so no menubar in the windows (as in other Omarchy /
+    // GNOME-style apps; GTK re-shows a hidden one whenever a window is shown).
+    // Every command is in the menu bar icon's menu, which shares on_menu.
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.menu(build_menu);
+    let app = builder
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .setup({
             let shared = shared.clone();

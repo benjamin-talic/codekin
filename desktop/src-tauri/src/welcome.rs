@@ -26,7 +26,7 @@ pub(crate) fn open(app: &AppHandle) {
     }
     let opener = app.clone();
     // It moves on to the local UI (Remote access), so it takes the desktop palette too.
-    let built = crate::theme::attach(
+    let _ = crate::theme::attach(
         app,
         WebviewWindowBuilder::new(
             app,
@@ -45,9 +45,6 @@ pub(crate) fn open(app: &AppHandle) {
         local
     })
     .build();
-    if let Ok(w) = built {
-        crate::hide_linux_menubar(&w);
-    }
 }
 
 fn close(app: &AppHandle) {
