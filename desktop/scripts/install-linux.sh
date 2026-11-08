@@ -13,11 +13,10 @@
 # Layout (the same one a .deb uses, relative to the install prefix, so Tauri
 # finds its resources at <bin>/../lib/Codekin):
 #
-#   ~/.local/share/codekin-desktop/<version>-<time>/bin/codekin-desktop   the shell
-#   ~/.local/share/codekin-desktop/<version>-<time>/bin/node              bundled Node (sidecar)
-#   ~/.local/share/codekin-desktop/<version>-<time>/lib/Codekin/codekin/  server payload
-#   ~/.local/share/codekin-desktop/current -> <version>-<time>            (each install is new;
-#                                                                          the two newest are kept)
+#   ~/.local/share/codekin-desktop/bin/codekin-desktop             the shell
+#   ~/.local/share/codekin-desktop/bin/node                        bundled Node (sidecar)
+#   ~/.local/share/codekin-desktop/lib/Codekin/codekin/            server payload
+#   (a reinstall replaces it; a running Codekin needs a restart)
 #   ~/.local/bin/codekin-desktop                                   launcher wrapper
 #   ~/.local/share/applications/codekin-desktop.desktop            app launcher + codekin:// handler
 #   ~/.local/share/icons/hicolor/{128x128,256x256}/apps/codekin-desktop.png
@@ -76,19 +75,18 @@ for f in "$release/codekin-desktop" "$release/node" "$DESKTOP_DIR/build/codekin/
   [ -e "$f" ] || die "$f is missing: run without --no-build"
 done
 
-# Each install gets its own directory, so a running copy is never touched:
-# restart Codekin to switch to the new one.
-build_id="$version-$(date +%Y%m%d%H%M%S)"
-dest="$APP_ROOT/$build_id"
-tmp="$APP_ROOT/.$build_id.partial"
-rm -rf "$tmp"
+# One install: build the new copy beside it, swap it in, delete the old one.
+tmp="$DATA_HOME/.codekin-desktop.partial"
+old="$DATA_HOME/.codekin-desktop.old"
+rm -rf "$tmp" "$old"
 mkdir -p "$tmp/bin" "$tmp/lib/Codekin"
 install -m 755 "$release/codekin-desktop" "$tmp/bin/codekin-desktop"
 install -m 755 "$release/node" "$tmp/bin/node"
 cp -a "$DESKTOP_DIR/build/codekin" "$tmp/lib/Codekin/codekin"
-mv "$tmp" "$dest"
-ln -sfn "$build_id" "$APP_ROOT/current"
-log "installed $dest"
+[ -e "$APP_ROOT" ] && mv "$APP_ROOT" "$old"
+mv "$tmp" "$APP_ROOT"
+rm -rf "$old"
+log "installed Codekin $version in $APP_ROOT"
 
 mkdir -p "$BIN_HOME"
 cat > "$WRAPPER" <<'EOF'
@@ -96,7 +94,7 @@ cat > "$WRAPPER" <<'EOF'
 # Codekin desktop launcher (installed by desktop/scripts/install-linux.sh).
 # A shell or IDE terminal can leak Node-specific settings into the app's server.
 unset NODE_ENV NODE_OPTIONS ELECTRON_RUN_AS_NODE
-exec "${XDG_DATA_HOME:-$HOME/.local/share}/codekin-desktop/current/bin/codekin-desktop" "$@"
+exec "${XDG_DATA_HOME:-$HOME/.local/share}/codekin-desktop/bin/codekin-desktop" "$@"
 EOF
 chmod 755 "$WRAPPER"
 
@@ -141,17 +139,8 @@ if [ -d "$HOME/.config/omarchy" ] && command -v omarchy >/dev/null; then
   fi
 fi
 
-# Keep the two newest installs, and any a running Codekin uses.
-running=""
-for pid in $(pgrep -x codekin-desktop || true); do
-  running="$running $(readlink -f "/proc/$pid/exe" 2>/dev/null | sed 's| (deleted)$||')"
-done
-for old in $(ls -1d "$APP_ROOT"/[0-9]* 2>/dev/null | sort -V | head -n -2); do
-  case "$running" in *"$old/"*) continue ;; esac
-  rm -rf "$old"
-done
-if [ -n "${running// /}" ]; then
-  log "Codekin is running: quit and reopen it to use the new install"
+if pgrep -x codekin-desktop >/dev/null; then
+  log "Codekin is running: quit and reopen it to use the new version"
 fi
 
 log "done: launch Codekin from your app launcher, or run codekin-desktop"
