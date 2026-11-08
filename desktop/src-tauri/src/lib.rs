@@ -12,6 +12,7 @@
 //! - `locations` (pure) and `hosted`: hosted locations, their windows and the
 //!   browser sign-in handoff (Phase 4b)
 //! - `welcome`: the first-run choice between local agents and the web app
+//! - `theme`: the desktop's palette for the UI's System theme (Omarchy on Linux)
 //! - this file: window, menus (app + menu bar icon), navigation guard,
 //!   splash commands, Quit flow, the deferred local server start
 
@@ -23,6 +24,7 @@ pub mod locations;
 pub mod protocol;
 pub mod relocate;
 pub mod supervisor;
+mod theme;
 pub mod updater;
 mod welcome;
 
@@ -313,10 +315,13 @@ pub(crate) fn open_external(app: &AppHandle, url: &url::Url) {
 fn build_window(app: &AppHandle, shared: Arc<Shared>) -> tauri::Result<WebviewWindow> {
     let opener = app.clone();
     let new_window_opener = app.clone();
-    WebviewWindowBuilder::new(
+    theme::attach(
         app,
-        MAIN,
-        WebviewUrl::App("index.html?view=status&status=starting".into()),
+        WebviewWindowBuilder::new(
+            app,
+            MAIN,
+            WebviewUrl::App("index.html?view=status&status=starting".into()),
+        ),
     )
     .title("Codekin")
     .inner_size(1400.0, 900.0)
@@ -730,6 +735,8 @@ pub fn run() {
                     exit_ready: exit_ready.clone(),
                     quitting: AtomicBool::new(false),
                 });
+                app.manage(theme::SystemTheme::from_env(&handle));
+                theme::watch(&handle);
                 build_window(&handle, shared.clone())?;
                 app.manage(hosted::HostedState::default());
                 if let Some(menu) = handle

@@ -194,4 +194,5 @@ What differs from the Mac app:
 | Updates | Off: no update channel, no *Check for Updates…*. Rebuild with the install script |
 | Move to Applications | Not applicable |
 | Wording | *This Computer* instead of *This Mac* |
+| Colors | On Omarchy, the **System** theme follows the desktop theme ([docs/SYSTEM-THEME.md](../docs/SYSTEM-THEME.md)); the install script adds the Omarchy template |
 | Logs | `~/.local/share/ai.codekin.desktop/logs/server.log` |

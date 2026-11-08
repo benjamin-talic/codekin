@@ -20,6 +20,7 @@
 #   ~/.local/bin/codekin-desktop                                   launcher wrapper
 #   ~/.local/share/applications/codekin-desktop.desktop            app launcher + codekin:// handler
 #   ~/.local/share/icons/hicolor/{128x128,256x256}/apps/codekin-desktop.png
+#   ~/.config/omarchy/themed/codekin.json.tpl (Omarchy only)               System theme palette
 #
 # Nothing here enables autostart; use "Open at Login" in the tray menu.
 # Your data (~/.config/codekin, ~/.codekin, ~/.config/ai.codekin.desktop) is
@@ -43,6 +44,8 @@ build=1
 case "${1:-}" in
   --no-build) build=0 ;;
   --uninstall)
+    tpl="$HOME/.config/omarchy/themed/codekin.json.tpl"
+    if [ -f "$tpl" ] && cmp -s "$DESKTOP_DIR/linux/omarchy/codekin.json.tpl" "$tpl"; then rm -f "$tpl"; fi
     rm -rf "$APP_ROOT" "$WRAPPER" "$DESKTOP_FILE" \
       "$DATA_HOME/icons/hicolor/128x128/apps/codekin-desktop.png" \
       "$DATA_HOME/icons/hicolor/256x256/apps/codekin-desktop.png"
@@ -73,6 +76,12 @@ for f in "$release/codekin-desktop" "$release/node" "$DESKTOP_DIR/build/codekin/
 done
 
 dest="$APP_ROOT/$version"
+# Never replace files under a running app (it may have been started through `current`).
+for pid in $(pgrep -x codekin-desktop || true); do
+  case "$(readlink -f "/proc/$pid/exe" 2>/dev/null)" in
+    "$(readlink -m "$dest")"/*) die "Codekin $version is running from $dest: quit it (tray → Quit Codekin) and run this again" ;;
+  esac
+done
 tmp="$APP_ROOT/.$version.partial"
 rm -rf "$tmp"
 mkdir -p "$tmp/bin" "$tmp/lib/Codekin"
@@ -116,6 +125,24 @@ EOF
 command -v update-desktop-database >/dev/null && update-desktop-database "$DATA_HOME/applications" || true
 command -v xdg-mime >/dev/null && xdg-mime default codekin-desktop.desktop x-scheme-handler/codekin || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$DATA_HOME/icons/hicolor" 2>/dev/null || true
+
+# Omarchy: render Codekin's palette on every theme change, for the UI's System
+# theme (docs/SYSTEM-THEME.md). A template you've edited is kept.
+if [ -d "$HOME/.config/omarchy" ] && command -v omarchy >/dev/null; then
+  tpl_src="$DESKTOP_DIR/linux/omarchy/codekin.json.tpl"
+  tpl_dest="$HOME/.config/omarchy/themed/codekin.json.tpl"
+  rendered="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/current/theme/codekin.json"
+  if [ -f "$tpl_dest" ] && ! cmp -s "$tpl_src" "$tpl_dest"; then
+    log "keeping your edited $tpl_dest (the shipped one is $tpl_src)"
+  else
+    mkdir -p "$(dirname "$tpl_dest")"
+    install -m 644 "$tpl_src" "$tpl_dest"
+    if [ ! -f "$rendered" ] || ! grep -q '"neutral"' "$rendered"; then
+      log "rendering the current Omarchy theme for Codekin (omarchy theme refresh)"
+      omarchy theme refresh >/dev/null 2>&1 || log "run \`omarchy theme refresh\` to apply the Omarchy theme to Codekin"
+    fi
+  fi
+fi
 
 # Keep the two newest versions.
 ls -1d "$APP_ROOT"/[0-9]* 2>/dev/null | sort -V | head -n -2 | xargs -r rm -rf

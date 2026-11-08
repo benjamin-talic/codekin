@@ -256,12 +256,13 @@ fn webview_builder<'a>(
 ) -> tauri::Result<WebviewWindowBuilder<'a, Wry, AppHandle>> {
     let start = url::Url::parse(&format!("{}/", location.url)).map_err(tauri::Error::InvalidUrl)?;
     let version = app.package_info().version.to_string();
-    Ok(
+    Ok(crate::theme::attach(
+        app,
         WebviewWindowBuilder::new(app, label, WebviewUrl::External(start))
             .user_agent(&locations::user_agent(&version))
             // Its own cookies and storage, never shared with other relays or This Mac.
             .data_store_identifier(locations::data_store_id(&location.id)),
-    )
+    ))
 }
 
 fn build_location_window(

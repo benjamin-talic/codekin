@@ -9,7 +9,7 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import type { Settings } from '../types'
-import { DEFAULT_THEME, isThemeId } from '../themes/registry'
+import { defaultTheme, isThemeId } from '../themes/registry'
 import { setPref, usePref } from '../lib/prefs'
 
 const STORAGE_KEY = 'codekin-settings'
@@ -93,7 +93,7 @@ export function resetTokenForTest(): void {
 export function useSettings() {
   const token = useSyncExternalStore(subscribeToken, getToken)
   const storedTheme = usePref('theme')
-  const theme = isThemeId(storedTheme) ? storedTheme : DEFAULT_THEME
+  const theme = isThemeId(storedTheme) ? storedTheme : defaultTheme()
 
   const settings = useMemo<Settings>(() => ({ token, fontSize: FONT_SIZE, theme }), [token, theme])
 

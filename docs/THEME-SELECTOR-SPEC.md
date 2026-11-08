@@ -186,7 +186,7 @@ type stripping) writes `src/themes/palettes.css`. Each theme source supplies:
 - **`keys`** — one signature color per intent family. The ramp keeps the lightness
   profile of the matching Dark (dark scheme) or Light (light scheme) ramp as first
   shipped — the profile components were tuned against, frozen in
-  `scripts/theme-reference.json` so the brand retint (§3.1) didn't move themes 3–9 — and
+  `src/themes/theme-reference.json` so the brand retint (§3.1) didn't move themes 3–9 — and
   takes hue and chroma from the key. Step 5 (the
   usual text step) is pinned to the key's lightness, with the shift tapering to zero at
   steps 1 and 12. Before that, the key is nudged to 4.5:1 against the page if it falls

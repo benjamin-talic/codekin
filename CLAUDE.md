@@ -60,7 +60,8 @@ The visual system is token-driven; an ESLint guard enforces most of this in `src
   layout/contrast tweaks on `[data-scheme=…]`, never on one theme id. Dark and Light live in
   `src/index.css` (check the `.terminal-area` scope too); the rest are generated into
   `src/themes/palettes.css` by `node scripts/generate-themes.mjs` — edit the sources there, not
-  the CSS. Themes change color only.
+  the CSS. Themes change color only. A tenth, **System**, exists only when the desktop app supplies
+  a palette at runtime (`src/themes/system.ts`, `docs/SYSTEM-THEME.md`).
 
 ## Branching & Release Policy
 
