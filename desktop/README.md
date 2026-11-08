@@ -177,9 +177,10 @@ desktop/scripts/install-linux.sh --no-build   # reinstall the last build
 desktop/scripts/install-linux.sh --uninstall  # remove the app (keeps ~/.config/codekin and ~/.codekin)
 ```
 
-It installs to `~/.local/share/codekin-desktop/<version>/` (`bin/` + `lib/Codekin/`, the layout Tauri
-expects outside a package), a `codekin-desktop` launcher in `~/.local/bin`, and a `.desktop` entry that
-also registers the `codekin://` sign-in handoff. Quit the running app before reinstalling the same version.
+It installs to `~/.local/share/codekin-desktop/<version>-<time>/` (`bin/` + `lib/Codekin/`, the layout
+Tauri expects outside a package) and points `current` at it, plus a `codekin-desktop` launcher in
+`~/.local/bin` and a `.desktop` entry that also registers the `codekin://` sign-in handoff. A running
+Codekin keeps its own install: quit and reopen it to switch.
 `tauri build` on Linux also produces `.deb` / `.rpm` packages (`tauri.linux.conf.json`) if you drop
 `--no-bundle`.
 
